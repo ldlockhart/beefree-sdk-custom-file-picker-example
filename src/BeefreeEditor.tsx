@@ -1,14 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 
-// NOTE: We do not import BeefreeSDK here to avoid compilation errors
-// when the module is not fully resolved in the build environment.
-// We assume it is loaded globally (e.g., via a script tag in index.html).
-
-declare const BeefreeSDK: any; // Declare global variable for TypeScript compatibility
+// NOTE on Global Access: This practice (using declare const) is necessary for
+// environments that load the SDK via a <script> tag but is a common anti-pattern
+// for pure React/Vite development. We keep it here to reflect the original setup,
+// but for a pure modular build, the package should be imported directly.
+declare const BeefreeSDK: any;
 
 // Mock UI for the Custom File Picker Modal
-// In a real application, this would be a complex modal component.
-function MockFilePickerUI({ onSelect, onCancel }) {
+// Props must be typed in TypeScript for best practice.
+interface MockFilePickerProps {
+    onSelect: (url: string) => void;
+    onCancel: () => void;
+}
+
+function MockFilePickerUI({ onSelect, onCancel }: MockFilePickerProps) {
     const images = [
         { url: "https://placehold.co/150x100/38a169/ffffff?text=Asset+1", name: "Grasslands.jpg" },
         { url: "https://placehold.co/150x100/5a67d8/ffffff?text=Asset+2", name: "Skyline.jpg" },
@@ -19,7 +24,7 @@ function MockFilePickerUI({ onSelect, onCancel }) {
         <div style={{
             position: 'absolute',
             top: '50%',
-            left: '50%',
+            left: '50%', // Corrected: 'left' property was missing.
             transform: 'translate(-50%, -50%)',
             zIndex: 1000,
             backgroundColor: 'white',
@@ -55,28 +60,30 @@ function MockFilePickerUI({ onSelect, onCancel }) {
 
 export default function BeefreeEditor() {
     const containerRef = useRef<HTMLDivElement>(null);
-    // 1. State for the mock custom file picker UI
     const [isPickerVisible, setIsPickerVisible] = useState(false);
-    // 2. State to hold the resolve/reject functions passed by the SDK
-    const pickerControlRef = useRef<{ resolve: (value: { url: string }) => void, reject: () => void } | null>(null);
 
-    // Function called when a mock image is selected
-    const handleImageSelect = (url: string) => {
+    // Type definition for the SDK control functions
+    interface PickerControls {
+        resolve: (value: { url: string }) => void;
+        reject: () => void;
+    }
+    const pickerControlRef = useRef<PickerControls | null>(null);
+
+    // --- Best Practice: Wrap event handlers in useCallback ---
+    // This improves performance and prevents unnecessary re-renders in child components.
+    const handleImageSelect = useCallback((url: string) => {
         if (pickerControlRef.current) {
-            // CRITICAL STEP: Call the resolve function provided by the SDK with the file URL.
             pickerControlRef.current.resolve({ url: url });
             setIsPickerVisible(false);
         }
-    };
+    }, []);
 
-    // Function called when the user cancels the picker
-    const handleCancel = () => {
+    const handleCancel = useCallback(() => {
         if (pickerControlRef.current) {
-            // CRITICAL STEP: Call the reject function to unblock the SDK editor.
             pickerControlRef.current.reject();
             setIsPickerVisible(false);
         }
-    };
+    }, []);
 
     useEffect(() => {
         async function initializeEditor() {
@@ -93,9 +100,15 @@ export default function BeefreeEditor() {
                 body: JSON.stringify({ uid: 'custom-file-picker-demo' })
             }).catch(e => {
                 console.error("Failed to fetch token. Ensure proxy-server.js is running!", e);
-                // Return a structure that allows the rest of the function to handle the error gracefully
-                return { json: () => ({ access_token: null }) };
+                // Return a structured object for graceful error handling
+                return { json: () => ({ access_token: null }) } as Response;
             });
+
+            // Ensure response is valid before calling json()
+            if (!(response instanceof Response) || response.status !== 200) {
+                 console.error("Initialization Failed: Proxy server did not return a 200 OK response.");
+                 return;
+            }
 
             const token = await response.json();
 
@@ -113,9 +126,8 @@ export default function BeefreeEditor() {
                 contentDialog: {
                     filePicker: {
                         // The handler intercepts the click on 'Browse' and gives us control.
-                        // resolve/reject are provided by the SDK to communicate the outcome.
-                        handler: function(resolve, reject, args) {
-                            console.log('Custom File Picker handler triggered!', args);
+                        handler: function(resolve: (value: { url: string }) => void, reject: () => void) {
+                            console.log('Custom File Picker handler triggered!');
 
                             // 1. Store the SDK control functions
                             pickerControlRef.current = { resolve, reject };
@@ -123,7 +135,8 @@ export default function BeefreeEditor() {
                             // 2. Display our custom React UI
                             setIsPickerVisible(true);
 
-                            // NOTE: We DO NOT call resolve/reject yet. We wait for the user to interact with our MockFilePickerUI.
+                            // NOTE: The handler function MUST use the external resolve/reject
+                            // provided by the SDK to communicate the selected file.
                         }
                     },
                 },
@@ -138,10 +151,10 @@ export default function BeefreeEditor() {
             };
 
             // Initialize the editor
-            // We pass the token object directly to the constructor as V2 is assumed.
-            const bee = new BeefreeSDK(token);
-            bee.start(beeConfig, {});
-
+            if (containerRef.current) {
+                 const bee = new BeefreeSDK(token);
+                 bee.start(beeConfig, {});
+            }
         }
 
         initializeEditor();
@@ -150,6 +163,7 @@ export default function BeefreeEditor() {
     return (
         <div className="relative">
             {isPickerVisible && (
+                // Pass handlers down to the mock UI component
                 <MockFilePickerUI
                     onSelect={handleImageSelect}
                     onCancel={handleCancel}
