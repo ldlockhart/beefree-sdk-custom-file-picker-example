@@ -91,7 +91,7 @@ export default function BeefreeEditor() {
                 body: JSON.stringify({ uid: 'custom-file-picker-demo' })
             }).catch(e => {
                 console.error("Failed to fetch token. Ensure proxy-server.js is running!", e);
-                return { json: () => ({ access_token: null }) } as Response;
+                return { json: () => ({ access_token: null }) } as unknown as Response;
             });
 
             if (!(response instanceof Response) || response.status !== 200) {
@@ -114,7 +114,7 @@ export default function BeefreeEditor() {
                 // --- CUSTOM FILE PICKER CONFIGURATION ---
                 contentDialog: {
                     filePicker: {
-                        handler: function(resolve: (value: { url: string }) => void, reject: () => void) {
+                        handler: async function(resolve: (value: { url: string }) => void, reject: () => void) {
                             console.log('Custom File Picker handler triggered!');
 
                             // 1. Store the SDK control functions
